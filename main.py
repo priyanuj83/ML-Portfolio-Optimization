@@ -58,7 +58,8 @@ for ticker in tickers:
 
 market_caps = bl.get_market_caps(tickers)
 index_data = mv.download_stock_data(market_representation, training_start_date, training_end_date)
-index_return = (index_data['Close'].iloc[-1] / index_data['Close'].iloc[0]) - 1
+index_close = index_data['Close'].squeeze()
+index_return = (index_close.iloc[-1] / index_close.iloc[0]) - 1
 
 # Calculate market returns for each asset
 market_returns = bl.get_market_returns(market_caps, index_return)
@@ -88,7 +89,7 @@ portfolio_returns_mv = daily_returns_backtest.dot(optimized_weights_mv)
 cumulative_returns_mv = (1 + portfolio_returns_mv).cumprod()
 
 # Download and calculate market index cumulative returns
-market_data = mv.download_stock_data(market_representation, backtesting_start_date, backtesting_end_date)['Close']
+market_data = mv.download_stock_data(market_representation, backtesting_start_date, backtesting_end_date)['Close'].squeeze()
 market_returns = market_data.pct_change()
 cumulative_market_returns = (1 + market_returns).cumprod()
 
@@ -151,10 +152,10 @@ cumulative_returns_mv_percent = (cumulative_returns_mv - 1) * 100
 cumulative_returns_unoptimized_percent = (cumulative_returns_unoptimized - 1) * 100
 cumulative_market_returns_percent = (cumulative_market_returns - 1) * 100
 
-final_returns_ml_mv = cumulative_returns_ml_mv_percent[-1]
-final_returns_mv = cumulative_returns_mv_percent[-1]
-final_returns_unoptimized = cumulative_returns_unoptimized_percent[-1]
-final_returns_market = cumulative_market_returns_percent[-1]
+final_returns_ml_mv = cumulative_returns_ml_mv_percent.iloc[-1]
+final_returns_mv = cumulative_returns_mv_percent.iloc[-1]
+final_returns_unoptimized = cumulative_returns_unoptimized_percent.iloc[-1]
+final_returns_market = cumulative_market_returns_percent.iloc[-1]
 
 # Plot lines representing percentage gain returns
 plt.plot(cumulative_returns_ml_mv_percent, label='Portfolio Optimized with ML and MV', color=colors[0])

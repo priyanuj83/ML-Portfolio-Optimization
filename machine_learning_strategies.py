@@ -15,10 +15,14 @@ def download_stock_data(tickers, start_date, end_date):
     :param list tickers: list of stock tickers to gather data for
     :param str start_date: start date for download in form 'YYYY-MM-DD'
     :param str end_date: end date for download in form 'YYYY-MM-DD'
-    :return: pandas Dataframe with stock data
+    :return: pandas Series with close prices
     """
     data = yf.download(tickers, start=start_date, end=end_date, progress=False, auto_adjust=True)
-    return data['Close']
+    close = data['Close']
+    if isinstance(close, pd.DataFrame):
+        close = close.squeeze()
+    close.name = 'Close'
+    return close
 
 
 def create_additional_features(stock_data):
@@ -27,10 +31,12 @@ def create_additional_features(stock_data):
     :param stock_data: Dataset to create features for
     :return: pandas Dataframe with columns for moving averages
     """
-    df = pd.DataFrame(stock_data)
-    df['5d_rolling_avg'] = stock_data.rolling(window=5).mean()
-    df['10d_rolling_avg'] = stock_data.rolling(window=10).mean()
-    # Add more features as needed
+    if isinstance(stock_data, pd.Series):
+        df = stock_data.to_frame(name='Close')
+    else:
+        df = pd.DataFrame(stock_data)
+    df['5d_rolling_avg'] = df['Close'].rolling(window=5).mean()
+    df['10d_rolling_avg'] = df['Close'].rolling(window=10).mean()
     return df
 
 
@@ -42,7 +48,7 @@ def prepare_data_for_ml(stock_data, lag_days=5):
     :return: pandas DataFrame with the original data and additional columns for each lagged feature
     """
     if isinstance(stock_data, pd.Series):
-        df = pd.DataFrame(stock_data, columns=['Close'])
+        df = stock_data.to_frame(name='Close')
     else:
         df = stock_data.copy()
 
@@ -91,7 +97,7 @@ def predict_future_returns(model, stock_data):
     # Check if stock_data is a DataFrame and prepare it if so
     if isinstance(stock_data, pd.DataFrame):
         prepared_data = prepare_data_for_ml(stock_data)
-        features = prepared_data.drop('Adj Close', axis=1)
+        features = prepared_data.drop('Close', axis=1)
     else:
         # If stock_data is already a NumPy array, use it directly
         features = stock_data
@@ -120,8 +126,8 @@ def generate_investor_views(ticker, start_date, end_date, model_type='Linear Reg
     stock_data = download_stock_data(ticker, start_date, end_date)
     ml_stock_data_with_features = create_additional_features(stock_data)
 
-    X = ml_stock_data_with_features.drop('Adj Close', axis=1)
-    y = ml_stock_data_with_features['Adj Close']
+    X = ml_stock_data_with_features.drop('Close', axis=1)
+    y = ml_stock_data_with_features['Close']
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
 
     # Handle NaN values
