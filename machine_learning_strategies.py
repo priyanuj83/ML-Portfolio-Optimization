@@ -3,7 +3,6 @@ import pandas as pd
 import yfinance as yf
 from sklearn.linear_model import LinearRegression
 from sklearn.ensemble import RandomForestRegressor, GradientBoostingRegressor
-from sklearn.model_selection import train_test_split
 from sklearn.metrics import mean_squared_error
 from sklearn.preprocessing import StandardScaler
 from sklearn.impute import SimpleImputer
@@ -87,6 +86,91 @@ def get_model_confidence(model, X_test, y_test):
     return r_squared
 
 
+def walk_forward_validate(X, y, model, n_splits=5):
+    """
+    Expanding-window walk-forward validation for time series data.
+    Trains on [0..t], tests on [t..t+step], then expands the training window forward.
+    Imputer and scaler are fit only on training data each fold to prevent leakage.
+    :param ndarray X: feature matrix (chronologically ordered)
+    :param ndarray y: target vector (chronologically ordered)
+    :param model: a scikit-learn estimator instance (will be cloned per fold)
+    :param int n_splits: number of forward test windows
+    :return: dict with rmse, r_squared, fold_scores, predictions, actuals
+    """
+    from sklearn.base import clone
+
+    n = len(X)
+    step = n // (n_splits + 1)
+    min_train_size = step
+
+    predictions = []
+    actuals = []
+    scores = []
+
+    for i in range(n_splits):
+        train_end = min_train_size + i * step
+        test_end = min(train_end + step, n)
+
+        X_train, y_train = X[:train_end], y[:train_end]
+        X_test, y_test = X[train_end:test_end], y[train_end:test_end]
+
+        if len(X_test) == 0:
+            break
+
+        imputer = SimpleImputer(strategy='mean')
+        X_train_imp = imputer.fit_transform(X_train)
+        X_test_imp = imputer.transform(X_test)
+
+        scaler = StandardScaler()
+        X_train_sc = scaler.fit_transform(X_train_imp)
+        X_test_sc = scaler.transform(X_test_imp)
+
+        fold_model = clone(model)
+        fold_model.fit(X_train_sc, y_train)
+
+        fold_preds = fold_model.predict(X_test_sc)
+        fold_r2 = fold_model.score(X_test_sc, y_test)
+
+        predictions.extend(fold_preds)
+        actuals.extend(y_test)
+        scores.append(fold_r2)
+
+    overall_rmse = np.sqrt(mean_squared_error(actuals, predictions))
+    mean_r_squared = float(np.mean(scores))
+
+    return {
+        'rmse': overall_rmse,
+        'r_squared': mean_r_squared,
+        'fold_scores': scores,
+        'predictions': predictions,
+        'actuals': actuals,
+    }
+
+
+def select_best_model(X, y, n_splits=5):
+    """
+    Compares Linear Regression, Random Forest, and Gradient Boosting via
+    walk-forward validation and selects the model with the lowest RMSE.
+    :param ndarray X: feature matrix (chronologically ordered)
+    :param ndarray y: target vector (chronologically ordered)
+    :param int n_splits: number of walk-forward splits
+    :return: tuple (best_model_name, results_dict) where results_dict maps
+             each model name to its walk-forward metrics
+    """
+    candidates = {
+        'Linear Regression': LinearRegression(),
+        'Random Forest': RandomForestRegressor(n_estimators=100, random_state=42),
+        'Gradient Boosting': GradientBoostingRegressor(n_estimators=100, random_state=42),
+    }
+
+    results = {}
+    for name, model in candidates.items():
+        results[name] = walk_forward_validate(X, y, model, n_splits=n_splits)
+
+    best_name = min(results, key=lambda k: results[k]['rmse'])
+    return best_name, results
+
+
 def predict_future_returns(model, stock_data):
     """
     Predicts future returns using the provided model and stock data.
@@ -114,40 +198,44 @@ def predict_future_returns(model, stock_data):
     return predictions[-1]
 
 
-def generate_investor_views(ticker, start_date, end_date, model_type='Linear Regression'):
+def generate_investor_views(ticker, start_date, end_date, n_splits=5):
     """
-    Generates future stock return predictions and model confidence for a given stock ticker within a specified date range, using a selected machine learning model.
+    Generates future stock return predictions and model confidence for a given
+    stock ticker. Uses walk-forward validation to select the best model among
+    Linear Regression, Random Forest, and Gradient Boosting, then retrains the
+    winner on the full dataset for final prediction.
     :param str ticker: ticker to generate investor views for
     :param start_date: start date for training in form 'YYYY-MM-DD'
     :param end_date: end date for training in form 'YYYY-MM-DD'
-    :param model_type: type of machine learning model ('Linear Regression', 'Random Forest', or 'Gradient Boosting')
-    :return: tuple with predicted returns and model's confidence
+    :param int n_splits: number of walk-forward validation splits
+    :return: tuple (predicted_return, confidence, best_model_name, all_results)
     """
     stock_data = download_stock_data(ticker, start_date, end_date)
     ml_stock_data_with_features = create_additional_features(stock_data)
 
-    X = ml_stock_data_with_features.drop('Close', axis=1)
-    y = ml_stock_data_with_features['Close']
-    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+    X = ml_stock_data_with_features.drop('Close', axis=1).values
+    y = ml_stock_data_with_features['Close'].values
 
-    # Handle NaN values
-    imputer = SimpleImputer(missing_values=np.nan, strategy='mean')
-    X_train = imputer.fit_transform(X_train)
-    X_test = imputer.transform(X_test)
+    mask = ~np.isnan(X).any(axis=1)
+    X, y = X[mask], y[mask]
 
-    # Select and train the model
-    if model_type == 'Random Forest':
+    best_model_name, all_results = select_best_model(X, y, n_splits=n_splits)
 
-        model = RandomForestRegressor(n_estimators=100, random_state=42)
-    elif model_type == 'Gradient Boosting':
-        model = GradientBoostingRegressor(n_estimators=100, random_state=42)
-    elif model_type == 'Linear Regression':
-        model = LinearRegression()
+    if best_model_name == 'Random Forest':
+        final_model = RandomForestRegressor(n_estimators=100, random_state=42)
+    elif best_model_name == 'Gradient Boosting':
+        final_model = GradientBoostingRegressor(n_estimators=100, random_state=42)
     else:
-        print("Please choose a valid model and try again!")
-        return None
+        final_model = LinearRegression()
 
-    trained_model = train_model(model, X_train, y_train)
-    predicted_return = predict_future_returns(trained_model, X_test)
-    confidence = get_model_confidence(trained_model, X_test, y_test)
-    return predicted_return, confidence
+    imputer = SimpleImputer(strategy='mean')
+    X_clean = imputer.fit_transform(X)
+    scaler = StandardScaler()
+    X_scaled = scaler.fit_transform(X_clean)
+
+    final_model.fit(X_scaled, y)
+
+    predicted_return = final_model.predict(X_scaled[-1:])[0]
+    confidence = all_results[best_model_name]['r_squared']
+
+    return predicted_return, confidence, best_model_name, all_results

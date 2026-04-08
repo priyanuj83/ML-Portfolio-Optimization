@@ -53,8 +53,16 @@ optimized_weights_mv = mv.mean_variance_optimization(tickers, training_start_dat
 investor_views = {}
 view_confidences = {}
 
+print("\nModel Selection via Walk-Forward Validation:")
 for ticker in tickers:
-    investor_views[ticker], view_confidences[ticker] = mls.generate_investor_views(ticker, training_start_date, training_end_date)
+    pred, conf, model_name, results = mls.generate_investor_views(
+        ticker, training_start_date, training_end_date
+    )
+    investor_views[ticker] = pred
+    view_confidences[ticker] = conf
+    print(f"  {ticker}: Best={model_name}, R²={conf:.4f}, "
+          f"RMSE={results[model_name]['rmse']:.4f}")
+print()
 
 market_caps = bl.get_market_caps(tickers)
 index_data = mv.download_stock_data(market_representation, training_start_date, training_end_date)
