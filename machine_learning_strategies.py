@@ -1,7 +1,6 @@
 import numpy as np
 import pandas as pd
 import yfinance as yf
-from sklearn.linear_model import LinearRegression
 from sklearn.ensemble import RandomForestRegressor, GradientBoostingRegressor
 from sklearn.metrics import mean_squared_error
 from sklearn.preprocessing import StandardScaler
@@ -24,7 +23,7 @@ def download_stock_data(tickers, start_date, end_date):
     return close
 
 
-def create_additional_features(stock_data):
+def create_additional_features(stock_data, benchmark_data=None):
     """
     Creates additional features for the stock data, such as moving averages
     :param stock_data: Dataset to create features for
@@ -34,9 +33,49 @@ def create_additional_features(stock_data):
         df = stock_data.to_frame(name='Close')
     else:
         df = pd.DataFrame(stock_data)
-    df['5d_rolling_avg'] = df['Close'].rolling(window=5).mean()
-    df['10d_rolling_avg'] = df['Close'].rolling(window=10).mean()
+    close = df['Close']
+    daily_returns = close.pct_change()
+
+    df['return_1d'] = daily_returns
+    df['momentum_5d'] = close.pct_change(5)
+    df['momentum_21d'] = close.pct_change(21)
+    df['momentum_63d'] = close.pct_change(63)
+    df['volatility_21d'] = daily_returns.rolling(window=21).std()
+    df['volatility_63d'] = daily_returns.rolling(window=63).std()
+    df['ma_gap_21d'] = (close / close.rolling(window=21).mean()) - 1
+    df['ma_gap_63d'] = (close / close.rolling(window=63).mean()) - 1
+    df['drawdown_63d'] = (close / close.rolling(window=63).max()) - 1
+
+    if benchmark_data is not None:
+        benchmark = benchmark_data.reindex(df.index).ffill()
+        benchmark_returns = benchmark.pct_change()
+        covariance = daily_returns.rolling(window=63).cov(benchmark_returns)
+        benchmark_variance = benchmark_returns.rolling(window=63).var()
+        df['beta_63d'] = covariance / benchmark_variance.replace(0, np.nan)
+
     return df
+
+
+def create_forward_return_dataset(stock_data, horizon_days=21, benchmark_data=None):
+    """
+    Creates a supervised learning dataset where the target is a forward return.
+    :param stock_data: pandas Series or DataFrame with Close prices
+    :param int horizon_days: forward return horizon in trading days
+    :param benchmark_data: optional benchmark close-price series
+    :return: tuple (X, y, feature_columns, latest_features)
+    """
+    features = create_additional_features(stock_data, benchmark_data=benchmark_data)
+    features['future_return'] = features['Close'].shift(-horizon_days) / features['Close'] - 1
+    features = features.replace([np.inf, -np.inf], np.nan)
+    feature_columns = [col for col in features.columns if col not in ('Close', 'future_return')]
+    latest_features = features[feature_columns].iloc[[-1]]
+    model_data = features[feature_columns + ['future_return']].dropna()
+    return (
+        model_data[feature_columns].values,
+        model_data['future_return'].values,
+        feature_columns,
+        latest_features,
+    )
 
 
 def prepare_data_for_ml(stock_data, lag_days=5):
@@ -149,7 +188,7 @@ def walk_forward_validate(X, y, model, n_splits=5):
 
 def select_best_model(X, y, n_splits=5):
     """
-    Compares Linear Regression, Random Forest, and Gradient Boosting via
+    Compares Random Forest and Gradient Boosting via
     walk-forward validation and selects the model with the lowest RMSE.
     :param ndarray X: feature matrix (chronologically ordered)
     :param ndarray y: target vector (chronologically ordered)
@@ -158,7 +197,6 @@ def select_best_model(X, y, n_splits=5):
              each model name to its walk-forward metrics
     """
     candidates = {
-        'Linear Regression': LinearRegression(),
         'Random Forest': RandomForestRegressor(n_estimators=100, random_state=42),
         'Gradient Boosting': GradientBoostingRegressor(n_estimators=100, random_state=42),
     }
@@ -198,7 +236,7 @@ def predict_future_returns(model, stock_data):
     return predictions[-1]
 
 
-def generate_investor_views(ticker, start_date, end_date, n_splits=5):
+def generate_investor_views(ticker, start_date, end_date, n_splits=5, horizon_days=21, benchmark_ticker='SPY'):
     """
     Generates future stock return predictions and model confidence for a given
     stock ticker. Uses walk-forward validation to select the best model among
@@ -211,13 +249,18 @@ def generate_investor_views(ticker, start_date, end_date, n_splits=5):
     :return: tuple (predicted_return, confidence, best_model_name, all_results)
     """
     stock_data = download_stock_data(ticker, start_date, end_date)
-    ml_stock_data_with_features = create_additional_features(stock_data)
+    benchmark_data = None
+    if benchmark_ticker:
+        try:
+            benchmark_data = download_stock_data(benchmark_ticker, start_date, end_date)
+        except Exception:
+            benchmark_data = None
 
-    X = ml_stock_data_with_features.drop('Close', axis=1).values
-    y = ml_stock_data_with_features['Close'].values
-
-    mask = ~np.isnan(X).any(axis=1)
-    X, y = X[mask], y[mask]
+    X, y, feature_columns, latest_features = create_forward_return_dataset(
+        stock_data,
+        horizon_days=horizon_days,
+        benchmark_data=benchmark_data,
+    )
 
     best_model_name, all_results = select_best_model(X, y, n_splits=n_splits)
 
@@ -226,7 +269,7 @@ def generate_investor_views(ticker, start_date, end_date, n_splits=5):
     elif best_model_name == 'Gradient Boosting':
         final_model = GradientBoostingRegressor(n_estimators=100, random_state=42)
     else:
-        final_model = LinearRegression()
+        final_model = GradientBoostingRegressor(n_estimators=100, random_state=42)
 
     imputer = SimpleImputer(strategy='mean')
     X_clean = imputer.fit_transform(X)
@@ -235,7 +278,11 @@ def generate_investor_views(ticker, start_date, end_date, n_splits=5):
 
     final_model.fit(X_scaled, y)
 
-    predicted_return = final_model.predict(X_scaled[-1:])[0]
-    confidence = all_results[best_model_name]['r_squared']
+    latest_clean = imputer.transform(latest_features[feature_columns].values)
+    latest_scaled = scaler.transform(latest_clean)
+    predicted_return = float(final_model.predict(latest_scaled)[0])
+
+    r_squared = all_results[best_model_name]['r_squared']
+    confidence = float(np.clip(max(r_squared, 0.0), 0.05, 0.95))
 
     return predicted_return, confidence, best_model_name, all_results

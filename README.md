@@ -1,61 +1,247 @@
-# Stock Portfolio Machine Learning Optimization
+# AI Portfolio Rebalancing Advisor
 
-## Project Overview
-This project focuses on optimizing stock portfolios using various financial theories and machine learning models. It includes modules for factor analysis, mean-variance optimization, machine learning strategies for stock prediction, the Black-Litterman model for adjusting portfolio weights based on machine learning predictions, and portfolio statistics calculations. While rooted in the concepts established by my [Portfolio Analysis Suite](https://github.com/Gouldh/Portfolio-Analysis-Suite) project, this project stands on its own, offering unique functionalities and perspectives that distinguish it from its predecessor.
+This project is a full-stack portfolio decision-support application for a Master's capstone. It recommends which stocks to **buy**, **increase**, **hold**, **reduce**, or **sell** by combining machine-learning return forecasts, Black-Litterman expected-return adjustment, constrained mean-variance optimization, and historical backtesting.
 
-## Features
-- **Mean-Variance Optimization**: Calculates the optimal asset allocation by balancing expected return against risk, subject to constraints on individual asset weights.
-- **Machine Learning Strategies**: Employs various machine learning algorithms to forecast stock returns. It enhances the decision-making process by providing predictive insights based on historical data.
-- **Black-Litterman Model**: Integrates market equilibrium and machine learning predictions to adjust expected returns. This model refines the portfolio optimization process by incorporating predictions into objective market data.
-- **Portfolio Statistics**: Provides essential metrics such as the Sharpe Ratio, Sortino Ratio, and Information Ratio to evaluate the performance and risk-adjusted returns of investment portfolios.
-- **Factor Analysis** (WIP): Examines how Fama-French factors like market risk, size, and value impact portfolio returns. This analysis is beneficial in understanding the driving forces behind portfolio performance.
+The goal is not to claim perfect stock prediction. The system produces data-driven rebalancing recommendations from historical market data, forecast confidence, risk constraints, and the user's current holdings.
 
-## Libraries
-- `pandas`: Essential for data manipulation and transformation. It is used to handle dataframes, perform data cleaning, and prepare datasets for analysis and visualization.
-- `yfinance`: Primary source for downloading stock and market data. It is used across various modules to fetch historical stock prices and other financial data for analysis.
-- `numpy`: Utilized for array and numerical computations. It is particularly used in the mean-variance optimization process for handling arrays and performing mathematical operations.
-- `matplotlib` and `seaborn`: Both crucial for data visualization. While matplotlib is used for plotting graphs and charts, seaborn enhances these visualizations with more attractive and informative statistical graphics.
-- `sklearn` (scikit-learn): Deployed for implementing and training machine learning models, such as Linear Regression, Random Forest, and Gradient Boosting, in the machine learning strategies module. It is also used for splitting data into training and test sets and evaluating model performance.
-- `statsmodels`: Utilized for conducting statistical tests and models, particularly in factor analysis. It is used for running regression analyses to assess the impact of different financial factors on stock returns.
+## What The App Does
 
+Users enter:
 
-## Installation
-To use the Portfolio Analysis Suite, follow these steps:
+- Current stock holdings and dollar amounts
+- Candidate stocks to consider buying
+- Cash available to invest
+- Risk profile: conservative, balanced, or aggressive
+- Forecast horizon, transaction cost assumption, benchmark, and date ranges
 
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/Gouldh/ML-Portfolio-Optimization.git
-   ```
-2. Navigate to the repository's directory
-   ```bash
-   cd ML-Portfolio-Optimization
-   ```
-3. Install the required Python dependencies:
-   ```bash
-   pip install -r requirements.txt
-   ```
+The app returns:
 
-## Sample Output
-Below is an example of the output produced by running the code with sample input parameters. The table shows the allocation percentages for each stock in the original Mean-Variance Optimization, as well as the Machine Learning-enhanced Mean-Variance Optimization. The Chart shows the performance of the three portfolios against the market representation (SPY) and provices metrics for each portfolio's performance.
+- Buy, increase, hold, reduce, and sell recommendations
+- Target portfolio weights and target dollar amounts
+- Trade amounts for each ticker
+- Forecasted forward return, confidence, and risk score
+- Backtested cumulative returns versus the original portfolio, market benchmark, and mean-variance-only portfolio
+- Sharpe ratio, Sortino ratio, information ratio, annualized return, volatility, and max drawdown
 
-```plaintext
-     Original MV Optimization ML MV Optimization
-AAPL   16.67%          23.69%             25.00%
-JNJ    13.33%           1.44%              8.97%
-PG      8.89%           9.17%             15.00%
-JPM    14.44%          22.96%              3.82%
-XOM     7.78%           6.19%              3.89%
-MMM     6.67%           5.58%              1.96%
-SO      5.56%           2.05%              6.86%
-VZ      6.67%          14.31%             22.06%
-NKE    11.11%          13.36%              5.52%
-DD      8.89%           1.24%              6.92%
+## Architecture
+
+```text
+ML-Portfolio-Optimization/
+├── main.py                          # Original standalone CLI workflow
+├── mean_variance_optimization.py    # Constrained mean-variance optimizer
+├── machine_learning_strategies.py   # Forward-return forecasting models
+├── black_litterman_model.py         # Black-Litterman expected-return adjustment
+├── portfolio_statistics.py          # Portfolio performance metrics
+├── factor_analysis.py               # Fama-French factor analysis prototype
+├── backend/
+│   ├── main.py                      # FastAPI app
+│   ├── pipeline.py                  # Advisor workflow orchestration
+│   ├── schemas.py                   # API request and response models
+│   └── requirements.txt             # Backend dependencies
+└── frontend/
+    ├── package.json                 # Next.js dependencies and scripts
+    └── src/
+        ├── app/
+        │   ├── page.tsx             # Advisor setup page
+        │   └── results/page.tsx     # Recommendation dashboard
+        ├── components/              # UI, charts, recommendation tables
+        └── lib/                     # API client, types, store, utilities
 ```
 
-![Example Output](https://github.com/Gouldh/ML-Portfolio-Optimization/blob/main/Example%20Code%20Output.png) 
+## Modeling Workflow
+
+1. Download historical adjusted price data with `yfinance`.
+2. Build return, momentum, volatility, moving-average gap, drawdown, and beta-style features.
+3. Train tree-based forecasting models with walk-forward validation.
+4. Predict forward returns over the selected forecast horizon.
+5. Convert ML forecasts into Black-Litterman views with confidence scores.
+6. Run constrained mean-variance optimization to produce target weights.
+7. Compare target weights against current weights.
+8. Generate buy, increase, hold, reduce, or sell recommendations.
+9. Backtest the recommended allocation against baselines.
+
+## Tech Stack
+
+Backend:
+
+- Python 3.9+
+- FastAPI
+- Pydantic
+- pandas, NumPy, SciPy
+- scikit-learn
+- yfinance
+
+Frontend:
+
+- Next.js App Router
+- TypeScript
+- Tailwind CSS
+- shadcn/ui-style components
+- Recharts
+- Lightweight Charts
+- Zustand
+
+## Prerequisites
+
+- Python 3.9 or newer
+- Node.js 18 or newer
+- npm
+- Internet access for `yfinance` market data
+
+## Setup
+
+Clone the repository:
+
+```bash
+git clone https://github.com/priyanuj83/ML-Portfolio-Optimization.git
+cd ML-Portfolio-Optimization
+```
+
+Create and activate the Python environment:
+
+```bash
+python3 -m venv venv
+source venv/bin/activate
+pip install -r backend/requirements.txt
+```
+
+Install frontend dependencies:
+
+```bash
+cd frontend
+npm install
+cd ..
+```
+
+Create the frontend environment file:
+
+```bash
+printf 'NEXT_PUBLIC_API_URL=http://localhost:8000\n' > frontend/.env.local
+```
+
+## Running The App
+
+Start the backend API:
+
+```bash
+cd backend
+../venv/bin/uvicorn main:app --host 127.0.0.1 --port 8000
+```
+
+In a second terminal, start the frontend:
+
+```bash
+cd frontend
+npm run dev
+```
+
+Open:
+
+```text
+http://localhost:3000
+```
+
+Backend health check:
+
+```bash
+curl http://127.0.0.1:8000/api/health
+```
+
+Expected response:
+
+```json
+{"status":"ok"}
+```
+
+## Using The Advisor
+
+1. Enter current holdings and dollar amounts.
+2. Add candidate stocks the system should consider for possible buys.
+3. Enter available cash.
+4. Choose a risk profile.
+5. Adjust forecast horizon, trading cost, benchmark, or date ranges if needed.
+6. Click **Generate Recommendations**.
+7. Review the recommendation table, target allocation chart, performance metrics, cumulative returns, and model insight table.
+
+Recommendation labels:
+
+- **BUY**: the stock is not currently owned and receives a meaningful target allocation.
+- **INCREASE**: the current position is below the target allocation.
+- **HOLD**: the current position is close to the target allocation.
+- **REDUCE**: the current position is above the target allocation.
+- **SELL**: the optimizer assigns little or no target allocation.
+
+## API Endpoint
+
+The main endpoint is:
+
+```text
+POST /api/optimize
+```
+
+Example request:
+
+```json
+{
+  "portfolio": {
+    "AAPL": 1500,
+    "JNJ": 1200,
+    "PG": 800,
+    "JPM": 1300
+  },
+  "candidate_tickers": ["MSFT", "NVDA", "COST"],
+  "cash_available": 2000,
+  "risk_profile": "balanced",
+  "rebalance_frequency": "monthly",
+  "forecast_horizon_days": 31,
+  "transaction_cost_bps": 15,
+  "market_benchmark": "SPY",
+  "training_start": "2013-11-27",
+  "training_end": "2018-11-27",
+  "backtest_start": "2018-11-27",
+  "backtest_end": "2023-11-27",
+  "risk_free_rate": 0.04,
+  "max_volatility": 0.225,
+  "min_weight": 0,
+  "max_weight": 0.25
+}
+```
+
+The response includes weights, cumulative returns, metrics, ML model results, recommendation summary, and per-ticker trade recommendations.
+
+## Validation
+
+Useful checks:
+
+```bash
+PYTHONPYCACHEPREFIX=/tmp/codex_pycache ./venv/bin/python -m py_compile \
+  mean_variance_optimization.py \
+  machine_learning_strategies.py \
+  black_litterman_model.py \
+  portfolio_statistics.py \
+  backend/main.py \
+  backend/pipeline.py \
+  backend/schemas.py
+```
+
+```bash
+cd frontend
+npm run lint
+npm run build
+```
+
+`npm run build` may need internet access the first time because Next.js fetches Google-hosted font assets through `next/font`.
+
+## Notes And Limitations
+
+- This is an educational capstone project, not financial advice.
+- Recommendations depend on historical market data quality and `yfinance` availability.
+- Forecast confidence should be interpreted as model evidence, not certainty.
+- The app currently focuses on long-only equity allocation with per-asset constraints.
+- Transaction cost is estimated from absolute recommended trade amounts.
 
 ## License
-This project is open-sourced under the MIT License. For more information, please refer to the `LICENSE` file.
 
-**Author**: Hunter Gould         
-**Date**: 11/29/2023
+This project is open-sourced under the MIT License. See the `LICENSE` file for details.
+
+Original author: Hunter Gould

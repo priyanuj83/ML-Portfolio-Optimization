@@ -37,11 +37,31 @@ def information_ratio(returns, benchmark_returns):
     :param benchmark_returns: numpy array or pandas Series of returns for the benchmark
     :return: float, the calculated Information Ratio\
     """
-    active_returns = returns - (benchmark_returns / 252)
+    common_dates = returns.index.intersection(benchmark_returns.index)
+    returns = returns.loc[common_dates]
+    benchmark_returns = benchmark_returns.loc[common_dates]
+    active_returns = returns - benchmark_returns
     annualized_active_return = np.mean(active_returns) * 252
     tracking_error = np.std(active_returns) * np.sqrt(252)
+    if tracking_error == 0:
+        return 0.0
     info_ratio = annualized_active_return / tracking_error
     return info_ratio
+
+
+def annualized_return(returns):
+    return float(np.mean(returns.dropna()) * 252)
+
+
+def annualized_volatility(returns):
+    return float(np.std(returns.dropna()) * np.sqrt(252))
+
+
+def max_drawdown(returns):
+    cumulative = (1 + returns.dropna()).cumprod()
+    running_max = cumulative.cummax()
+    drawdown = (cumulative / running_max) - 1
+    return float(drawdown.min())
 
 
 def calculate_correlation_with_market(portfolio_data, market_data):

@@ -1,6 +1,7 @@
 import yfinance as yf
 import numpy as np
 import pandas as pd
+from scipy.optimize import minimize
 
 
 def calculate_weights(stock_dict):
@@ -40,33 +41,55 @@ def mean_variance_optimization(tickers, start_date, end_date, max_volatility, ex
     :return: optimal weights for each ticker
     """
     data = download_stock_data(tickers, start_date, end_date)['Close']
+    if isinstance(data, pd.Series):
+        data = data.to_frame(name=tickers[0])
+    data = data.reindex(columns=tickers)
     daily_returns = data.pct_change().dropna()
 
     if expected_returns is None:
         # Calculate expected returns from historical data
         expected_returns = daily_returns.mean() * 252
+    expected_returns = np.asarray(expected_returns, dtype=float)
 
-    covariance = daily_returns.cov()
+    covariance = daily_returns.cov().values
+    n_assets = len(tickers)
 
-    simulation_results = np.zeros((4, simulations))
-    weights_record = np.zeros((len(tickers), simulations))
+    if n_assets * min_weight > 1 or n_assets * max_weight < 1:
+        raise ValueError("Weight bounds are infeasible for the selected number of assets.")
 
-    for i in range(simulations):
-        simulated_weights = np.random.uniform(min_weight, max_weight, len(tickers))
-        simulated_weights /= np.sum(simulated_weights)  # Normalize to sum to 1
+    def annual_volatility(weights):
+        return np.sqrt(np.dot(weights.T, np.dot(covariance, weights))) * np.sqrt(252)
 
-        weights_record[:, i] = simulated_weights
+    def negative_sharpe(weights):
+        volatility = annual_volatility(weights)
+        if volatility <= 0:
+            return 1e6
+        annual_return = np.sum(weights * expected_returns)
+        return -(annual_return / volatility)
 
-        annual_return = np.sum(simulated_weights * expected_returns)
-        annual_stddev = np.sqrt(np.dot(simulated_weights.T, np.dot(covariance, simulated_weights))) * np.sqrt(252)
-        mean_variance = annual_return / annual_stddev
+    constraints = [
+        {"type": "eq", "fun": lambda w: np.sum(w) - 1},
+        {"type": "ineq", "fun": lambda w: max_volatility - annual_volatility(w)},
+    ]
+    bounds = [(min_weight, max_weight) for _ in range(n_assets)]
 
-        simulation_results[:, i] = [annual_return, annual_stddev, mean_variance, i]
+    equal_weights = np.ones(n_assets) / n_assets
+    if np.any(equal_weights < min_weight) or np.any(equal_weights > max_weight):
+        equal_weights = np.clip(equal_weights, min_weight, max_weight)
+        equal_weights = equal_weights / equal_weights.sum()
 
-    columns = ['Annualized Return', 'Annualized Volatility', 'Mean-Variance', 'Simulation Index']
-    simulation_results = pd.DataFrame(simulation_results.T, columns=columns)
-    filtered_results = simulation_results[simulation_results['Annualized Volatility'] <= max_volatility]
-    optimal_mean_variance_idx = filtered_results['Mean-Variance'].idxmax()
+    result = minimize(
+        negative_sharpe,
+        equal_weights,
+        method="SLSQP",
+        bounds=bounds,
+        constraints=constraints,
+        options={"maxiter": 1000, "ftol": 1e-10},
+    )
 
-    return weights_record[:, optimal_mean_variance_idx]
+    if not result.success:
+        raise ValueError(result.message)
 
+    weights = np.clip(result.x, 0, 1)
+    weights = weights / weights.sum()
+    return weights

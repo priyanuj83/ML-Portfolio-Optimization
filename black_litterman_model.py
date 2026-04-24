@@ -1,4 +1,5 @@
 import numpy as np
+import yfinance as yf
 
 
 def black_litterman_adjustment(market_returns, investor_views, view_confidences, historical_data, tau=0.025):
@@ -15,10 +16,15 @@ def black_litterman_adjustment(market_returns, investor_views, view_confidences,
     P = np.eye(num_assets)  # Proportion matrix
     Q = np.array(list(investor_views.values())).reshape(-1, 1)
 
-    cov_matrix = historical_data['Close'].pct_change().dropna().cov()
+    tickers = list(market_returns.keys())
+    close = historical_data['Close']
+    if hasattr(close, "reindex"):
+        close = close.reindex(columns=tickers)
+    cov_matrix = close.pct_change().dropna().cov()
 
     # Ensure investor views and confidences are also arrays
-    omega = np.diag([tau / confidence for confidence in view_confidences.values()])
+    confidences = [max(float(confidence), 0.05) for confidence in view_confidences.values()]
+    omega = np.diag([tau / confidence for confidence in confidences])
 
     # Black-Litterman formula
     inv_omega = np.linalg.inv(omega)
@@ -30,22 +36,24 @@ def black_litterman_adjustment(market_returns, investor_views, view_confidences,
 
 def get_market_caps(tickers):
     """
-    Provides example market capitalizations for a predefined set of stocks. TEMPORARILY USING PLACEHOLDER DATA
+    Fetches market capitalizations for the selected ticker universe.
     :param tickers: list of tickers
-    :return: A dictionary with tickers and their example market capitalizations.
+    :return: A dictionary with tickers and market capitalizations.
     """
-    market_caps = {
-        'AAPL': 2.0e12,  # Apple Inc.
-        'JNJ': 800.0e9,  # Johnson & Johnson
-        'PG': 400.0e9,   # Procter & Gamble Co.
-        'JPM': 250.0e9,  # JPMorgan Chase & Co.
-        'XOM': 200.0e9,  # Exxon Mobil Corporation
-        'MMM': 230.0e9,  # 3M Company
-        'SO': 220.0e9,   # Southern Company
-        'VZ': 260.0e9,   # Verizon Communications Inc.
-        'NKE': 400.0e9,  # NIKE, Inc.
-        'DD': 130.0e9    # DuPont de Nemours, Inc.
-    }
+    market_caps = {}
+    for ticker in tickers:
+        try:
+            cap = yf.Ticker(ticker).fast_info.get("market_cap")
+        except Exception:
+            cap = None
+        if cap and cap > 0:
+            market_caps[ticker] = float(cap)
+
+    if len(market_caps) != len(tickers):
+        fallback_cap = float(np.median(list(market_caps.values()))) if market_caps else 1.0
+        for ticker in tickers:
+            market_caps.setdefault(ticker, fallback_cap)
+
     return market_caps
 
 
